@@ -48,6 +48,7 @@ Auxios is a powerful authentication library that handles token management, autom
 - ⏱️ **expires_in Support** - Use server-provided expiry times (opaque tokens friendly)
 - 🔧 **Custom Refresh Logic** - Full control over token refresh flow
 - 🎯 **Framework Agnostic** - Works with React, Vue, Angular, or vanilla JS
+- 🔀 **Response Interceptor** - Transform responses and errors before they reach your app
 
 ---
 
@@ -331,16 +332,31 @@ const data = await response.json();
 ### React Integration
 
 ```typescript
-import { useAuth, useTokenRefresh } from '@trungpham.liam/auxios';
+import { useAuth, useTokenRefresh, useAuthFetch } from '@trungpham.liam/auxios';
 
 function App() {
-  const { isAuthenticated, login, logout, isRefreshing } = useAuth(auth);
+  const {
+    isAuthenticated,
+    isRefreshing,
+    isForbidden,
+    error,
+    login,
+    logout,
+    refreshTokens,
+  } = useAuth(auth);
   
   // Optional: Auto-refresh tokens every minute
   useTokenRefresh(auth, 60000);
 
+  // Optional: Use authFetch for data fetching with loading/error states
+  const { authFetch, loading, error: fetchError } = useAuthFetch(auth);
+
   if (isRefreshing) {
     return <div>Refreshing...</div>;
+  }
+
+  if (isForbidden) {
+    return <div>Access denied (403 Forbidden)</div>;
   }
 
   return (
@@ -349,6 +365,7 @@ function App() {
         <>
           <h1>Welcome!</h1>
           <button onClick={logout}>Logout</button>
+          <button onClick={() => authFetch('/api/data')}>Fetch Data</button>
         </>
       ) : (
         <button onClick={() => login({ accessToken, refreshToken })}>
@@ -470,6 +487,12 @@ interface AuxiosConfig {
     expiresIn?: number;
     refreshExpiresIn?: number;
   }>;
+  
+  // Response Interceptor (NEW in v1.5.0)
+  responseInterceptor?: {
+    onResponse?: (response: T) => T | Promise<T>;       // Transform successful responses
+    onResponseError?: (error: unknown) => unknown | Promise<unknown>; // Transform errors
+  };
   
   // Event Callbacks
   events?: {
@@ -745,9 +768,73 @@ auth.updateConfig({
 ##### `destroy(): void`
 Cleanup resources (removes event listeners, timers, etc.).
 
+### React Hooks
+
+#### `useAuth(auxios: Auxios)`
+Returns auth state and actions.
+
+```typescript
+const {
+  isAuthenticated, // boolean - whether user has valid token
+  isRefreshing,    // boolean - whether tokens are being refreshed
+  isForbidden,     // boolean - whether a 403 error was received
+  error,           // AuthError | null - last auth error
+  login,           // (tokens: TokenPair) => Promise<void>
+  logout,          // () => Promise<void>
+  refreshTokens,   // () => Promise<void>
+} = useAuth(auth);
+```
+
+#### `useTokenRefresh(auxios: Auxios, intervalMs?: number)`
+Automatically refresh tokens at a given interval (default: 60s).
+
+```typescript
+useTokenRefresh(auth, 60000);
+```
+
+#### `useAuthFetch(auxios: Auxios)`
+Fetch wrapper hook with loading and error state management.
+
+```typescript
+const { authFetch, loading, error } = useAuthFetch(auth);
+
+const data = await authFetch<UserProfile>('/api/user');
+```
+
 ---
 
 ## 🚀 Advanced Usage
+
+### Response Interceptor (NEW in v1.5.0)
+
+Transform responses and errors before they reach your application code:
+
+```typescript
+const auth = new Auxios({
+  endpoints: { refresh: '/api/auth/refresh' },
+  responseInterceptor: {
+    // Transform successful responses
+    onResponse: (response) => {
+      console.log('Response received:', response.status);
+      return response;
+    },
+    // Transform errors before they're rejected
+    onResponseError: (error) => {
+      console.error('Request failed:', error);
+      // You can transform the error, add metadata, or log it
+      return error;
+    },
+  },
+});
+```
+
+**Use Cases:**
+- 📊 Add response logging or analytics
+- 🔄 Transform response data format globally
+- ⚠️ Standardize error handling across all requests
+- 🔍 Add debugging metadata to errors
+
+---
 
 ### Disabling Retry Behavior
 
@@ -849,6 +936,9 @@ Check the [`/examples`](./examples) directory for complete working examples:
 - **`fetch-integration.ts`** - Fetch API examples
 - **`react-example.tsx`** - React hooks integration
 - **`expires-in-usage.ts`** - Using `expires_in` from API (NEW in v1.2.0)
+- **`custom-config-usage.ts`** - Custom configuration examples
+- **`error-handling-403.ts`** - Handling 403 Forbidden errors
+- **`nextjs-usage.ts`** - Next.js / SSR integration
 
 ---
 
